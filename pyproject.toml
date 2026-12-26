@@ -1,0 +1,12 @@
+[project]
+name = "motor-music"
+version = "0.6.1"
+description = "OrcaSlicer plugin that turns a MIDI file into G-code that plays the music on the printer's motors: each note becomes moves whose feed rate makes the stepper sing that pitch. Safe limits for travel, speed and acceleration come first; output is a standalone G-code or 3MF, never a change to a user's print."
+requires-python = ">=3.12"
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
+authors = [{ name = "OrcaSlicer Plugin Factory" }]
+dependencies = []
+
+[tool.orcaslicer]
+package = "motor_music"
