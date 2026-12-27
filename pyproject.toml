@@ -1,7 +1,7 @@
 [project]
 name = "motor-music"
-version = "0.6.1"
-description = "OrcaSlicer plugin that turns a MIDI file into G-code that plays the music on the printer's motors: each note becomes moves whose feed rate makes the stepper sing that pitch. Safe limits for travel, speed and acceleration come first; output is a standalone G-code or 3MF, never a change to a user's print."
+version = "0.7.0"
+description = "Experimental: play a melody on the motors of a Bambu Lab X1 Carbon. Write notes or import MIDI in an OrcaSlicer tab, listen, and send the song as a job of its own. No heating, no extrusion."
 requires-python = ">=3.12"
 license = "GPL-3.0-or-later"
 license-files = ["LICENSE"]

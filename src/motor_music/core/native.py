@@ -11,7 +11,11 @@ from __future__ import annotations
 from . import gcode, safety
 from .errors import SafetyError
 from .limits import MachineProfile
-from .score import LANE_COUNT, LANE_NAMES, CheckResult, Problem, Score, _overlaps
+from .score import LANE_COUNT, LANE_NAMES, CheckResult, Problem, Score, overlapping
+
+# Printer models, by OrcaSlicer's printer_model, on which a tone file has been heard. The X1 Carbon refused
+# two of them with error 0500-4002 and no other model was tried, so the mode is off everywhere.
+VERIFIED_MODELS: frozenset = frozenset()
 
 FIRST_PITCH = 24  # note value 1
 LAST_PITCH = 95  # note value 72, the top of Bambu's volume table
@@ -34,7 +38,7 @@ def lane_limits() -> list:
 
 
 def check(written: Score, profile: MachineProfile) -> CheckResult:
-    problems = [Problem(index, "notes in one lane cannot overlap") for index in sorted(_overlaps(written))]
+    problems = [Problem(index, "notes in one lane cannot overlap") for index in sorted(overlapping(written))]
     for index, note in enumerate(written.notes):
         if not FIRST_PITCH <= note.pitch <= LAST_PITCH:
             problems.append(Problem(index, f"this pitch is outside the built-in tone range for the {LANE_NAMES[note.lane]} lane"))
@@ -84,7 +88,7 @@ def tone_lines(written: Score, volume: int) -> list:
 
 
 def build(written: Score, title: str, profile: MachineProfile, volume: int) -> tuple:
-    """A file that homes and parks with the printer's safe start, then plays the tune standing still."""
+    """A file that homes and parks with Bambu's start, then plays the tune standing still."""
     result = check(written, profile)
     if result.problems:
         raise SafetyError(result.problems[0].reason)
@@ -102,5 +106,4 @@ def build(written: Score, title: str, profile: MachineProfile, volume: int) -> t
     ]
     text = "\n".join(lines) + "\n"
     safety.check_gcode(text, profile, native=True)
-    startup = gcode.GENERIC_STARTUP_SECONDS_ESTIMATE if profile.start_family == gcode.GENERIC else gcode.STARTUP_SECONDS_ESTIMATE
-    return text, startup + result.seconds
+    return text, gcode.STARTUP_SECONDS_ESTIMATE + result.seconds

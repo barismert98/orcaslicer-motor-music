@@ -97,13 +97,23 @@ def _effective_acceleration(profile: MachineProfile, z_fraction: float) -> float
     return min(profile.acceleration, profile.z_acceleration / abs(z_fraction))
 
 
-def move_seconds(move: Move, profile: MachineProfile) -> float:
-    """Trapezoid time for a move that starts and ends at rest."""
+def _travel(move: Move) -> tuple:
+    """Path length and Z's signed part of it."""
     y_travel = move.y_to - move.y_from if move.y_to is not None else 0.0
     z_travel = move.z_to - move.z_from if move.z_to is not None else 0.0
-    distance = math.hypot(move.x_to - move.x_from, y_travel, z_travel)
-    z_fraction = z_travel / distance if distance else 0.0
-    return distance / move.speed + move.speed / _effective_acceleration(profile, z_fraction)
+    return math.hypot(move.x_to - move.x_from, y_travel, z_travel), z_travel
+
+
+def move_acceleration(move: Move, profile: MachineProfile) -> float:
+    """The path acceleration the file must set for this move."""
+    distance, z_travel = _travel(move)
+    return _effective_acceleration(profile, z_travel / distance if distance else 0.0)
+
+
+def move_seconds(move: Move, profile: MachineProfile) -> float:
+    """Trapezoid time for a move that starts and ends at rest."""
+    distance, _ = _travel(move)
+    return distance / move.speed + move.speed / move_acceleration(move, profile)
 
 
 def estimate_music_seconds(result: Plan, profile: MachineProfile) -> float:

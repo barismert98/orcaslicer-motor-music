@@ -16,6 +16,12 @@ HARD_MAX_SPEED = 600.0
 HARD_MAX_ACCELERATION = 20000.0
 HARD_MAX_Z_SPEED = 20.0
 HARD_MAX_Z_ACCELERATION = 500.0
+# The one printer the Bambu start sequence has run on. Its measures stand here, apart from any preset, so an
+# edited preset cannot widen the box: a profile with that start must fit this printer.
+X1C_BED_WIDTH, X1C_BED_DEPTH, X1C_BED_HEIGHT = 256.0, 256.0, 250.0
+X1C_EDGE = 40.0
+# The start sequences gcode.py can write. A profile with NO_START is for writing and listening: the gate refuses its files.
+START_BAMBU, START_GENERIC, NO_START = "bambu", "generic", "none"
 Z_START_ABOVE_WINDOW_FLOOR = 30.0  # leaves room to travel in both directions
 
 # ESTIMATE: a 1.8 degree motor (200 full steps) on a 20-tooth GT2 pulley (40 mm per turn).
@@ -45,13 +51,15 @@ class MachineProfile:
     z_max_speed: float
     z_acceleration: float
     z_steps_per_mm: float | None = None  # unknown until the user tunes it
-    bed_width: float = 256.0
-    bed_depth: float = 256.0
-    bed_height: float = 250.0
-    start_family: str = "bambu"  # which start and end sequence the file uses; see gcode.py
+    bed_width: float = X1C_BED_WIDTH
+    bed_depth: float = X1C_BED_DEPTH
+    bed_height: float = X1C_BED_HEIGHT
+    start_family: str = START_BAMBU  # which start and end sequence the file uses; see gcode.py
     z_voice: bool = True  # False where Z cannot play on its own, as on CoreXZ
 
     def __post_init__(self) -> None:
+        if self.start_family == START_BAMBU:
+            self._check_x1_carbon()
         if not HARD_EDGE <= self.x_min < self.x_max <= self.bed_width - HARD_EDGE:
             raise SafetyError(f"X range {self.x_min}..{self.x_max} comes closer than {HARD_EDGE} mm to the bed edge")
         if not HARD_EDGE <= self.y_min <= self.y <= self.y_max <= self.bed_depth - HARD_EDGE:
@@ -69,6 +77,14 @@ class MachineProfile:
             raise SafetyError(f"Z speed range {self.z_min_speed}..{self.z_max_speed} is outside 0..{HARD_MAX_Z_SPEED}")
         if not 0 < self.z_acceleration <= HARD_MAX_Z_ACCELERATION:
             raise SafetyError(f"Z acceleration {self.z_acceleration} is outside 0..{HARD_MAX_Z_ACCELERATION}")
+
+    def _check_x1_carbon(self) -> None:
+        if (self.bed_width, self.bed_depth, self.bed_height) != (X1C_BED_WIDTH, X1C_BED_DEPTH, X1C_BED_HEIGHT):
+            raise SafetyError(f"the X1 Carbon start is only for its {X1C_BED_WIDTH:g} x {X1C_BED_DEPTH:g} x {X1C_BED_HEIGHT:g} mm")
+        inside_x = X1C_EDGE <= self.x_min and self.x_max <= X1C_BED_WIDTH - X1C_EDGE
+        inside_y = X1C_EDGE <= self.y_min and self.y_max <= X1C_BED_DEPTH - X1C_EDGE
+        if not (inside_x and inside_y):
+            raise SafetyError(f"the music must stay {X1C_EDGE:g} mm inside the X1 Carbon's plate")
 
     @property
     def z_start(self) -> float:

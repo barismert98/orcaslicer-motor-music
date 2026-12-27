@@ -1,7 +1,6 @@
 """From MIDI bytes to finished, gate-checked G-code."""
 from __future__ import annotations
 
-import struct
 from dataclasses import dataclass, replace
 
 from . import gcode, melody, midi, motion, score, tuning
@@ -13,16 +12,15 @@ TUNING_NOTE_SECONDS = 1.0  # long enough for a phone tuner to settle
 TUNING_GAP_SECONDS = 0.2
 TUNING_TITLE = "tuning tone A4"
 Z_TUNING_TITLE = "Z tuning tone"
-# Melody, middle and bass. The bass is low enough for the Z motor on most machines.
-BUILTIN_CHORDS = ((72, 64, 48), (71, 62, 43), (69, 60, 45), (67, 59, 40), (65, 57, 41), (67, 60, 48))
-BUILTIN_CHORD_COUNT = len(BUILTIN_CHORDS)
-BUILTIN_TICKS_PER_BEAT = 480
-BUILTIN_CHORD_TICKS = 1152  # 1.2 s at the MIDI default of 120 BPM
-BUILTIN_VELOCITY = 80
-BUILTIN_MAX_SECONDS = 10.0
-NOTE_ON_STATUS, NOTE_OFF_STATUS = 0x90, 0x80
-END_OF_TRACK = bytes((0xFF, 0x2F, 0x00))
-MIDI_HEADER_LENGTH = 6
+# The plugin's own first melody, written for it. (pitch, beats) per lane, no bass, so the nozzle stays off the plate.
+FIRST_MELODY_BPM = 120
+FIRST_MELODY = (
+    (64, 0.5), (69, 0.5), (71, 1), (67, 0.5), (64, 0.5), (62, 1),
+    (67, 0.5), (71, 0.5), (74, 1), (71, 1.5), (69, 0.5),
+    (72, 0.5), (69, 0.5), (66, 1), (69, 0.5), (67, 0.5), (64, 1),
+    (62, 0.5), (66, 0.5), (69, 0.5), (72, 0.5), (67, 2),
+)
+FIRST_MIDDLE = ((52, 2), (55, 2), (55, 2), (50, 2), (57, 2), (52, 2), (50, 2), (55, 2))
 
 
 @dataclass(frozen=True)
@@ -38,27 +36,22 @@ class Song:
     high_pitch: int
 
 
-def _variable_length(value: int) -> bytes:
-    groups = [value & 0x7F]
-    value >>= 7
-    while value:
-        groups.insert(0, (value & 0x7F) | 0x80)
-        value >>= 7
-    return bytes(groups)
+def _lane_notes(lane: int, line: tuple) -> list:
+    """Back-to-back notes for one lane, from (pitch, beats) pairs."""
+    notes, start = [], 0
+    for pitch, beats in line:
+        length = round(beats * score.TICKS_PER_BEAT)
+        notes.append(score.ScoreNote(lane, pitch, start, length))
+        start += length
+    return notes
 
 
-def builtin_test_midi() -> bytes:
-    """A short three-part progression, so the whole test can be run without a MIDI file."""
-    events = bytearray()
-    for chord in BUILTIN_CHORDS:
-        for pitch in chord:
-            events += _variable_length(0) + bytes((NOTE_ON_STATUS, pitch, BUILTIN_VELOCITY))
-        for index, pitch in enumerate(chord):
-            delta = BUILTIN_CHORD_TICKS if index == 0 else 0
-            events += _variable_length(delta) + bytes((NOTE_OFF_STATUS, pitch, 0))
-    events += _variable_length(0) + END_OF_TRACK
-    header = b"MThd" + struct.pack(">IHHH", MIDI_HEADER_LENGTH, 0, 1, BUILTIN_TICKS_PER_BEAT)
-    return header + b"MTrk" + struct.pack(">I", len(events)) + bytes(events)
+def first_melody() -> score.Score:
+    """A short two-lane tune, so a first run needs no MIDI file."""
+    return score.Score(
+        FIRST_MELODY_BPM,
+        tuple(sorted(_lane_notes(score.MELODY, FIRST_MELODY) + _lane_notes(score.MIDDLE, FIRST_MIDDLE))),
+    )
 
 
 def _finish(plan: motion.Plan, notes: list, transpose: int, folded: int, title: str, profile: MachineProfile) -> Song:

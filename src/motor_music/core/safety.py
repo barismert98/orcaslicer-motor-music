@@ -5,16 +5,22 @@ import math
 import re
 
 from .errors import SafetyError
-from .limits import HARD_MAX_SPEED, MachineProfile
+from .limits import HARD_MAX_SPEED, NO_START, START_GENERIC, MachineProfile
 
 SECONDS_PER_MINUTE = 60.0
+MILLISECONDS_PER_SECOND = 1000.0
+NUMBER = re.compile(r"-?\d+(?:\.\d+)?$", re.ASCII)
+CENTER_TOLERANCE = 0.01  # mm
+ROUNDING_ALLOWANCE = 1.01  # coordinates are written to 0.001 mm, which shifts an axis' share a little
 BED_LOWER_LINE = "G380 S2 Z30 F300"
 HOME_LINE = "G28 X"
 Z_HOME_LINE = "G28 Z P0"
+MOVES_BEFORE_Z_HOMING = 1  # the one that parks the head at the bed center
 HEATER_LINES = ("M104 S0", "M140 S0")
 GENERIC_HOME_LINE = "G28"
 GENERIC_FIXED_LINES = {"G90", "M220 S100", "M400", "M104 S0", "M140 S0", GENERIC_HOME_LINE}
-GENERIC_PATTERN_LINES = (re.compile(r"G4 P\d+$"),)
+GENERIC_PATTERN_LINES = ()
+GENERIC_PAUSE = re.compile(r"G4 P(\d+)$", re.ASCII)
 FIXED_LINES = {
     "G90",
     "G91",
@@ -28,12 +34,13 @@ FIXED_LINES = {
     HOME_LINE,
     Z_HOME_LINE,
 }
-PATTERN_LINES = (re.compile(r"M400 P\d+$"), re.compile(r"M73 P\d+ R\d+$"))
-ACCELERATION = re.compile(r"M204 S(\d+(?:\.\d+)?)$")
+PATTERN_LINES = (re.compile(r"M73 P\d+ R\d+$", re.ASCII),)
+PAUSE = re.compile(r"M400 P(\d+)$", re.ASCII)
+ACCELERATION = re.compile(r"M204 S(\d+(?:\.\d+)?)$", re.ASCII)
 LINEAR_MOVE = re.compile(r"G1(?: |$)")
 TONE_START, TONE_WAIT = "M1006 S1", "M1006 W"
 TONE_SETUP_LINES = {"M17", "M400 S1"}
-TONE_LINE = re.compile(r"M1006 A(\d+) B(\d+) L(\d+) C(\d+) D(\d+) M(\d+) E(\d+) F(\d+) N(\d+)$")
+TONE_LINE = re.compile(r"M1006 A(\d+) B(\d+) L(\d+) C(\d+) D(\d+) M(\d+) E(\d+) F(\d+) N(\d+)$", re.ASCII)
 TONE_NOTE_MAX, TONE_UNITS_MAX, TONE_LEVEL_MAX = 72, 200, 100
 
 
@@ -43,7 +50,14 @@ def _fail(number: int, line: str, reason: str) -> None:
 
 class _Gate:
     def __init__(self, profile: MachineProfile, native: bool = False) -> None:
+        if profile.start_family == NO_START:
+            raise SafetyError("no printer file can be made with this preset: it has no start that was checked on a printer")
+        if native and profile.start_family == START_GENERIC:
+            raise SafetyError("Bambu tones cannot follow the portable start: a file uses one command set")
         self.profile = profile
+        self.acceleration: float | None = None
+        self.paused_ms = 0
+        self.nozzle_on_plate = False  # true from Z homing until the first lift
         self.native = native
         self.in_tones = False
         self.heaters_off: set = set()
@@ -51,10 +65,12 @@ class _Gate:
         self.homed = False
         self.z_homed = False
         self.relative = False
+        self.moves = 0
         self.position: dict = {}
-        self.generic = profile.start_family == "generic"
+        self.generic = profile.start_family == START_GENERIC
         self.fixed_lines = GENERIC_FIXED_LINES if self.generic else FIXED_LINES
         self.pattern_lines = GENERIC_PATTERN_LINES if self.generic else PATTERN_LINES
+        self.pause = GENERIC_PAUSE if self.generic else PAUSE
 
     def check(self, number: int, line: str) -> None:
         if self.native and self._check_tone(number, line):
@@ -65,13 +81,22 @@ class _Gate:
             self._check_move(number, line)
             return
         acceleration = ACCELERATION.match(line)
+        pause = self.pause.match(line)
         if acceleration:
-            if float(acceleration.group(1)) > self.profile.acceleration:
-                _fail(number, line, "acceleration is above the profile's cap")
+            self._set_acceleration(number, line, float(acceleration.group(1)))
+        elif pause:
+            self.paused_ms += int(pause.group(1))
+            if self.paused_ms > self.profile.max_song_seconds * MILLISECONDS_PER_SECOND:
+                _fail(number, line, "the pauses add up to more than the longest song")
         elif line in self.fixed_lines:
             self._track_state(number, line)
         elif not any(pattern.match(line) for pattern in self.pattern_lines):
             _fail(number, line, "command is not allowed")
+
+    def _set_acceleration(self, number: int, line: str, value: float) -> None:
+        if not 0 < value <= self.profile.acceleration:
+            _fail(number, line, "acceleration is zero or above the profile's cap")
+        self.acceleration = value
 
     def _check_tone(self, number: int, line: str) -> bool:
         """True when the line is part of the built-in tone block and is within Bambu's ranges."""
@@ -115,17 +140,33 @@ class _Gate:
         elif line == GENERIC_HOME_LINE:
             if self.heaters_off != set(HEATER_LINES):
                 _fail(number, line, "both heaters must be commanded off before homing")
-            self.homed = self.z_homed = True  # G28 on its own homes every axis, Z included
+            if self.homed:
+                _fail(number, line, "the printer may be homed only once")
+            self.homed = self.z_homed = self.nozzle_on_plate = True  # G28 on its own homes every axis, Z included
         elif line == Z_HOME_LINE:
+            if not self.profile.z_voice:
+                _fail(number, line, "the nozzle may touch the plate only with the Bass lane on")
             if not self.homed:
                 _fail(number, line, "Z may be homed only after X and Y")
-            self.z_homed = True
+            if self.z_homed:
+                _fail(number, line, "Z may be homed only once")
+            if self.moves > MOVES_BEFORE_Z_HOMING:
+                _fail(number, line, "Z may be homed only before the music")
+            if not self._at_center(self.position):
+                _fail(number, line, "Z may be homed only at the bed center")
+            self.z_homed = self.nozzle_on_plate = True
+
+    def _at_center(self, position: dict) -> bool:
+        center = {"X": self.profile.x_center, "Y": self.profile.y}
+        return all(abs(position.get(axis, math.inf) - value) <= CENTER_TOLERANCE for axis, value in center.items())
 
     def _check_ready_to_home(self, number: int, line: str) -> None:
         if self.heaters_off != set(HEATER_LINES):
             _fail(number, line, "both heaters must be commanded off before homing")
         if not self.lowered:
             _fail(number, line, "the bed must be lowered before homing")
+        if self.homed:
+            _fail(number, line, "X and Y may be homed only once")
         self.homed = True
 
     def _check_move(self, number: int, line: str) -> None:
@@ -138,12 +179,23 @@ class _Gate:
             _fail(number, line, "moves must be absolute")
         if "F" not in words or not ("X" in words or "Z" in words):
             _fail(number, line, "a move must state F and an axis")
+        if self.acceleration is None:
+            _fail(number, line, "a move comes before the acceleration limit")
+        if self.nozzle_on_plate and ("X" in words or "Y" in words):
+            _fail(number, line, "the nozzle must lift off the plate before the head travels")
+        if self.native and not self._at_center(words):
+            _fail(number, line, "in a tone file the head may only be parked at the bed center")
         self._check_limits(number, line, words)
+        self.moves += 1
         self.position.update({axis: value for axis, value in words.items() if axis != "F"})
+        if "Z" in words:
+            self.nozzle_on_plate = False
 
     def _check_limits(self, number: int, line: str, words: dict) -> None:
         profile = self.profile
         speed = words["F"] / SECONDS_PER_MINUTE
+        if speed <= 0:
+            _fail(number, line, "speed must be above zero")
         if speed > HARD_MAX_SPEED:
             _fail(number, line, "speed is above the plugin's hard cap")
         for axis in "XY":
@@ -156,8 +208,10 @@ class _Gate:
         if "Z" in words:
             if not profile.z_min <= words["Z"] <= profile.z_max:
                 _fail(number, line, "Z is outside its safe window")
-            if self._z_speed(words, speed) > profile.z_max_speed:
+            if self._z_share(words, speed) > profile.z_max_speed:
                 _fail(number, line, "Z speed is above the profile's cap")
+            if self._z_share(words, self.acceleration) > profile.z_acceleration * ROUNDING_ALLOWANCE:
+                _fail(number, line, "Z acceleration is above the profile's cap")
 
     def _axis_speed(self, axis: str, words: dict, speed: float) -> float:
         """An axis runs at its share of the path; a move from an unknown start counts as all one axis."""
@@ -167,8 +221,8 @@ class _Gate:
         distance = math.hypot(*travel)
         return speed * abs(words[axis] - self.position[axis]) / distance if distance else 0.0
 
-    def _z_speed(self, words: dict, speed: float) -> float:
-        """A move's feed rate is shared by its axes, so Z runs at its share of the path."""
+    def _z_share(self, words: dict, speed: float) -> float:
+        """Z's share of a path speed or a path acceleration: a move divides both among its axes."""
         previous_z = self.position.get("Z")
         if previous_z is None:
             return speed  # the first Z move has no known start, so assume all of it is Z
@@ -178,12 +232,16 @@ class _Gate:
 
     @staticmethod
     def _words(number: int, line: str):
+        seen = set()
         for word in line.split()[1:]:
             letter, value = word[0], word[1:]
             if letter == "E":
                 _fail(number, line, "extrusion is not allowed")
             if letter not in "XYZF":
                 _fail(number, line, "command is not allowed")
+            if letter in seen or not NUMBER.match(value):
+                _fail(number, line, "an axis is repeated or is not a plain number")
+            seen.add(letter)
             yield letter, float(value)
 
 

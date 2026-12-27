@@ -1,42 +1,38 @@
-"""Which printers the plugin will make files for.
+"""Which printer the plugin makes files for, and what it says when that is not the one selected.
 
-The start sequence uses Bambu-specific commands and has only been run on an X1 Carbon, and the safe
-box assumes its bed. Another printer needs its own start sequence and bounds before it is added here.
+The start sequence uses Bambu commands and has only run on an X1 Carbon. Another printer needs its own
+start and bounds, tried on it, first.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
-
-from .errors import SafetyError
-from .kinematics import motors_on_x_move
-from .limits import X1C
-
 X1_CARBON_MODEL_IDS = ("BL-P001", "3DPrinter-X1-Carbon")
-X1_CARBON_PRESET = "Bambu Lab X1 Carbon"
-X1_CARBON_LABEL = "Bambu Lab X1 Carbon (CoreXY)"
-UNSUPPORTED_MESSAGE = "Motor Music only makes files for the Bambu Lab X1 Carbon so far."
+DEVICE_X1_CARBON, DEVICE_OTHER, DEVICE_UNKNOWN = "x1c", "other", "unknown"
+
+UNSUPPORTED_MESSAGE = (
+    "Motor Music makes printer files only for the Bambu Lab X1 Carbon with a 0.4 mm nozzle. "
+    "You can still write and listen. To make a file, select that preset in Prepare, then come back."
+)
+ALTERED_MESSAGE = (
+    "This preset differs from the supported X1 Carbon: {differences}. "
+    "Select the original Bambu Lab X1 Carbon 0.4 nozzle preset in Prepare."
+)
+WRONG_PRINTER_MESSAGE = "The printer selected in OrcaSlicer is not an X1 Carbon. Select your X1 Carbon on the Device tab."
+MOTION_LIMITS_MESSAGE = (
+    "This preset has motion limits Motor Music cannot use. "
+    "Select the original Bambu Lab X1 Carbon 0.4 nozzle preset in Prepare. You can still write and listen."
+)
+FINISHING_UNKNOWN_MESSAGE = (
+    "Motor Music could not check whether your process preset changes finished G-code, so it makes no printer file. "
+    "Select another process preset in Prepare, then come back."
+)
+SCRIPTS_MESSAGE = (
+    "Your process preset runs a script or a plugin on finished G-code, and nobody has tried what that does to a song. "
+    "Select a process preset without it in Prepare."
+)
 
 
-@dataclass(frozen=True)
-class PrinterStatus:
-    supported: bool
-    label: str
-    motors: int
-
-
-def _x1_carbon_status() -> PrinterStatus:
-    return PrinterStatus(True, X1_CARBON_LABEL, len(motors_on_x_move(X1C.kinematics)))
-
-
-def status_for(selected_model_id, preset_model) -> PrinterStatus:
-    """A connected printer's model decides; the printer preset is used only when none is selected."""
-    if selected_model_id:
-        supported = selected_model_id in X1_CARBON_MODEL_IDS
-    else:
-        supported = preset_model == X1_CARBON_PRESET
-    return _x1_carbon_status() if supported else PrinterStatus(False, UNSUPPORTED_MESSAGE, 0)
-
-
-def require_supported(status: PrinterStatus) -> None:
-    if not status.supported:
-        raise SafetyError(UNSUPPORTED_MESSAGE)
+def device_kind(model_id) -> str:
+    """model_id is what OrcaSlicer reports for the printer on the Device tab, or None."""
+    if not model_id:
+        return DEVICE_UNKNOWN
+    return DEVICE_X1_CARBON if model_id in X1_CARBON_MODEL_IDS else DEVICE_OTHER

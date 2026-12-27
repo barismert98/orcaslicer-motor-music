@@ -10,14 +10,18 @@ import re
 from dataclasses import dataclass, replace
 
 from .kinematics import Kinematics
-from .limits import FULL_STEPS_PER_MM_ESTIMATE, HARD_MAX_ACCELERATION, HARD_MAX_SPEED, MachineProfile
+from .limits import (
+    FULL_STEPS_PER_MM_ESTIMATE, HARD_MAX_ACCELERATION, HARD_MAX_SPEED, NO_START, START_BAMBU, START_GENERIC,
+    X1C_BED_DEPTH, X1C_BED_HEIGHT, X1C_BED_WIDTH, MachineProfile,
+)
 
 STRUCTURES = {"corexy": Kinematics.COREXY, "cartesian": Kinematics.CARTESIAN, "corexz": Kinematics.COREXZ}
 PRESET_STRUCTURES = {"corexy": "corexy", "hbot": "corexy", "i3": "cartesian"}
 DEFAULT_STRUCTURE = "corexy"
-START_BAMBU, START_GENERIC = "bambu", "generic"
 TESTED_MODEL = "Bambu Lab X1 Carbon"
 TESTED_STRUCTURE = "corexy"
+TESTED_NOZZLE = 0.4
+TESTED_BED = frozenset({(0.0, 0.0), (X1C_BED_WIDTH, 0.0), (X1C_BED_WIDTH, X1C_BED_DEPTH), (0.0, X1C_BED_DEPTH)})
 
 EDGE_KEEP_OUT = 40.0  # the music box stays this far inside every bed edge
 MIN_BOX = 80.0  # narrower than this and long notes would reverse too often
@@ -59,6 +63,10 @@ class PrinterSettings:
     acceleration_x: float
     acceleration_y: float
     acceleration_z: float
+    # What decides whether the preset is the tested printer: only values OrcaSlicer reported, never a fallback.
+    reported_structure: str = ""
+    nozzle: float | None = None
+    missing: tuple = ()
 
     @property
     def bed_width(self) -> float:
@@ -88,9 +96,14 @@ def settings_from_preset(value_of) -> PrinterSettings:
     """value_of(key) returns the preset's text for a key, or None when OrcaSlicer has no value."""
     def read(key):
         value = value_of(key)
-        return FALLBACK[key] if value is None else value
+        if value is None:
+            missing.append(key)
+            return FALLBACK[key]
+        return value
 
-    return PrinterSettings(
+    missing: list = []
+    nozzle = value_of("nozzle_diameter")
+    settings = PrinterSettings(
         name=value_of("printer_model") or "",
         bed_corners=_corners(read("printable_area")),
         height=_first_number(read("printable_height")),
@@ -100,15 +113,29 @@ def settings_from_preset(value_of) -> PrinterSettings:
         acceleration_x=_first_number(read("machine_max_acceleration_x")),
         acceleration_y=_first_number(read("machine_max_acceleration_y")),
         acceleration_z=_first_number(read("machine_max_acceleration_z")),
+        reported_structure=value_of("printer_structure") or "",
+        nozzle=None if nozzle is None else _first_number(nozzle),
     )
+    return replace(settings, missing=tuple(missing))
 
 
 def structure_from_preset(value_of) -> str:
     return PRESET_STRUCTURES.get(value_of("printer_structure") or "", DEFAULT_STRUCTURE)
 
 
+def differences_from_tested(settings: PrinterSettings) -> list:
+    """What an X1 Carbon preset has that the tested printer does not. Empty means it is that printer."""
+    checks = {
+        "bed size": frozenset(settings.bed_corners) == TESTED_BED and "printable_area" not in settings.missing,
+        "height": settings.height == X1C_BED_HEIGHT and "printable_height" not in settings.missing,
+        "nozzle": settings.nozzle == TESTED_NOZZLE,
+        "printer structure": PRESET_STRUCTURES.get(settings.reported_structure) == TESTED_STRUCTURE,
+    }
+    return [name for name, same in checks.items() if not same]
+
+
 def is_tested(settings: PrinterSettings, structure: str) -> bool:
-    return settings.name == TESTED_MODEL and structure == TESTED_STRUCTURE
+    return settings.name == TESTED_MODEL and structure == TESTED_STRUCTURE and not differences_from_tested(settings)
 
 
 def _check_bed(settings: PrinterSettings) -> None:
@@ -151,6 +178,11 @@ def build_profile(settings: PrinterSettings, structure: str) -> MachineProfile:
         start_family=START_BAMBU if is_tested(settings, structure) else START_GENERIC,
         z_voice=structure != "corexz",
     )
+
+
+def listening_profile(structure: str) -> MachineProfile:
+    """The X1 Carbon's box, for writing and listening with a preset the music could not use. It makes no file."""
+    return replace(build_profile(settings_from_preset(lambda _key: None), structure), start_family=NO_START)
 
 
 def check_volume(value) -> int:

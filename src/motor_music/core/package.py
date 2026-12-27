@@ -3,15 +3,20 @@ from __future__ import annotations
 
 import hashlib
 import io
+import json
+import re
 import zipfile
-from pathlib import Path
+from xml.sax.saxutils import escape
 
 from . import safety
+from .errors import SafetyError
 from .limits import MachineProfile
 
 GCODE_MEMBER = "Metadata/plate_1.gcode"
-# A complete X1 Carbon config from a real OrcaSlicer 2.5.0 slice. It is never used to make moves.
-PROJECT_SETTINGS_FILE = Path(__file__).with_name("x1c_project_settings.json")
+PROJECT_SETTINGS_MEMBER = "Metadata/project_settings.config"
+# Presets that live only inside a project. OrcaSlicer looks them up by name when it reads the settings above.
+EMBEDDED_PRESET_MEMBER = re.compile(r"Metadata/(?:process|filament|machine)_settings_\d+\.config$")
+NO_SETTINGS_MESSAGE = "OrcaSlicer's copy of your project holds no settings, so nothing was opened"
 ZIP_TIMESTAMP = (2026, 1, 1, 0, 0, 0)  # fixed, so identical input makes identical files
 
 CONTENT_TYPES = """<?xml version="1.0" encoding="UTF-8"?>
@@ -29,7 +34,7 @@ ROOT_RELATIONSHIPS = """<?xml version="1.0" encoding="UTF-8"?>
 EMPTY_MODEL = """<?xml version="1.0" encoding="UTF-8"?>
 <model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">
  <metadata name="Application">BambuStudio-02.08.01.55</metadata>
- <metadata name="OrcaSlicer">2.5.0</metadata>
+ <metadata name="OrcaSlicer">{orca_version}</metadata>
  <metadata name="BambuStudio:3mfVersion">1</metadata>
  <resources/>
  <build/>
@@ -76,15 +81,37 @@ def _write(archive: zipfile.ZipFile, name: str, payload: bytes) -> None:
     archive.writestr(member, payload)
 
 
-def gcode_3mf(text: str, seconds: float) -> bytes:
+def settings_from_project(project) -> dict:
+    """The settings members of a project OrcaSlicer wrote (a path or a file object), unchanged.
+
+    OrcaSlicer loads a song file's settings over the user's: presets, plate type, filament colors. With the
+    user's own settings inside, that load changes nothing. A partial set would reset what it leaves out.
+    """
+    try:
+        with zipfile.ZipFile(project) as archive:
+            members = {
+                name: archive.read(name) for name in archive.namelist()
+                if name == PROJECT_SETTINGS_MEMBER or EMBEDDED_PRESET_MEMBER.match(name)
+            }
+        if not isinstance(json.loads(members[PROJECT_SETTINGS_MEMBER]), dict):
+            raise SafetyError(NO_SETTINGS_MESSAGE)
+    except (zipfile.BadZipFile, KeyError, json.JSONDecodeError, UnicodeDecodeError) as error:
+        raise SafetyError(NO_SETTINGS_MESSAGE) from error
+    return members
+
+
+def gcode_3mf(text: str, seconds: float, orca_version: str, settings: dict) -> bytes:
+    """orca_version is the running OrcaSlicer's: an older tag can make it treat the file as foreign.
+
+    settings comes from settings_from_project.
+    """
     payload = text.encode("utf8")
     members = {
         "[Content_Types].xml": CONTENT_TYPES,
         "_rels/.rels": ROOT_RELATIONSHIPS,
-        "3D/3dmodel.model": EMPTY_MODEL,
+        "3D/3dmodel.model": EMPTY_MODEL.format(orca_version=escape(orca_version)),
         "Metadata/model_settings.config": MODEL_SETTINGS,
         "Metadata/_rels/model_settings.config.rels": MODEL_SETTINGS_RELATIONSHIPS,
-        "Metadata/project_settings.config": PROJECT_SETTINGS_FILE.read_text(encoding="utf8"),
         "Metadata/slice_info.config": SLICE_INFO.format(seconds=round(seconds)),
         GCODE_MEMBER + ".md5": hashlib.md5(payload).hexdigest().upper(),
     }
@@ -92,11 +119,13 @@ def gcode_3mf(text: str, seconds: float) -> bytes:
     with zipfile.ZipFile(buffer, "w") as archive:
         for name, content in members.items():
             _write(archive, name, content.encode("utf8"))
+        for name, content in settings.items():
+            _write(archive, name, content)
         _write(archive, GCODE_MEMBER, payload)
     return buffer.getvalue()
 
 
-def checked_gcode_3mf(text: str, seconds: float, profile: MachineProfile, native: bool = False) -> bytes:
+def checked_gcode_3mf(text: str, seconds: float, profile: MachineProfile, orca_version: str, settings: dict) -> bytes:
     """Packs only text that passes the safety gate."""
-    safety.check_gcode(text, profile, native)
-    return gcode_3mf(text, seconds)
+    safety.check_gcode(text, profile)
+    return gcode_3mf(text, seconds, orca_version, settings)

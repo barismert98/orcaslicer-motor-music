@@ -1,30 +1,32 @@
-### What it does
+<p align="center"><img src="branding/logo-320.png" width="96" alt="Motor Music logo"></p>
 
-Motor Music maps notes to printer movement and packages the job as a separate `.gcode.3mf` file. Use the Melody, Middle, and Bass lanes to arrange parts.
+# Motor Music
 
-### Safety
+**Experimental.** Two test files have played on a Bambu Lab X1 Carbon. No song made with this version has played on a printer yet.
 
-- **Bambu Lab X1 Carbon only.** Install an empty build plate. Remove prints, tools, and debris. Keep clear of the moving head and bed.
-- **Clean the cold nozzle first.** Z tuning and motion jobs with bass home Z. The nozzle touches the plate once, and the bed moves during bass playback.
-- **Check Volume before every job.** Settings persist. Values above 50 are untested. Stay at or below 50 and watch the first run.
+![The Motor Music tab: the first melody in the note editor, and the five steps to the printer with the song checked and the plate confirmed](docs/images/tab.png)
 
-### Quick Start
+Turn a MIDI file or your own notes into a melody for the motors of a **Bambu Lab X1 Carbon**, from a tab in OrcaSlicer. A first melody is already there. Listen on your computer, then send the song to the printer as a job of its own.
 
-1. Save your current project. Select the X1 Carbon preset and open **Motor Music**.
-2. Choose **Test song** or **Import MIDI**. Start with a short melody in **Motion** mode and leave Bass empty.
-3. Select **Play** for a local preview. Check Volume, then select **Make printer file**.
-4. Clear the installed plate and select **Open for Print plate**. The preview can look empty because the job extrudes nothing.
-5. Select **Print plate**, turn off calibrations and timelapse, and send the job.
+A stepper motor hums while it turns, and the faster it turns, the higher the note. Motor Music moves the head at the speed of each note. A song sends no heating and no extrusion.
 
-### Settings and modes
+![The path of the head during the first melody, drawn on the build plate from above](docs/images/first-melody-path.svg)
 
-- **Motion** — Head movement produces the notes. One- and two-voice tests played on an X1 Carbon. A third voice uses the Z motor and requires Z tuning first.
-- **Built-in tones** — The plugin writes Bambu M1006 commands intended to play tones without head travel during the notes. The job still includes startup movement. Two earlier test files were rejected with error `0500-4002`. The current implementation has not been tested on a printer.
+*The path the first melody asks the head to take, drawn from the printer file: from blue at the start to coral at the end.*
 
-### Requirements and limitations
+## How to install
 
-Requires OrcaSlicer 2.5.0 or later. Direct job opening uses Windows. Three-voice motion playback is untested, and pitch accuracy has not been measured. The local preview cannot verify how the printer will sound.
+Find Motor Music on the [Orca Cloud plugin hub](https://cloud.orcaslicer.com/app/plugins/plugin-hub). On the plugin's Orca Cloud page, press **Subscribe**, sign in to OrcaSlicer 2.5.0 or later with the same account, then activate the plugin on the Plugins tab. The **Motor Music** tab then appears.
 
-### License
+## Before the first song
 
-GPL-3.0-or-later.
+- **Printer:** the Bambu Lab X1 Carbon with a 0.4 mm nozzle only. The tab makes a printer file only with an X1 Carbon preset of the supported bed size, height, structure and nozzle. With another preset you can write and listen.
+- **Plate:** on the printer and **empty**. The job asks the bed to go down by up to 30 mm, and the head then travels above it.
+- **Your project:** opening a song closes it, so save it first. If a model with unsaved changes is open, the tab also writes a copy and shows its path.
+- **You:** stay beside the printer. Its screen has Stop.
+
+Requires OrcaSlicer 2.5.0 or later. The first melody step by step, what keeps the printer safe, and what has and has not been tried are in [docs/PLUGIN.md](docs/PLUGIN.md). What changed is in [CHANGELOG.md](CHANGELOG.md).
+
+## License
+
+Free and open source, GPL-3.0-or-later. Not made or endorsed by Bambu Lab or the OrcaSlicer project.

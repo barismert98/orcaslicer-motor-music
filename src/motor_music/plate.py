@@ -9,11 +9,21 @@ A .gcode.3mf goes through Plater::load_files and open_3mf_file, the same path as
 """
 from __future__ import annotations
 
+import ctypes
 import sys
+from ctypes import wintypes
 
 WM_COPYDATA = 0x004A
 _MARK = "Instance_Hash_Minor"
 _COPYDATA_ID = 1
+
+
+class CopyData(ctypes.Structure):
+    _fields_ = [
+        ("dwData", ctypes.c_size_t),
+        ("cbData", wintypes.DWORD),
+        ("lpData", ctypes.c_void_p),
+    ]
 
 
 def escape_command_line(args: list) -> str:
@@ -32,16 +42,6 @@ def open_in_orca(path: str) -> bool:
     """True when the message was delivered; the load itself then happens on the UI queue."""
     if sys.platform != "win32":
         return False
-    import ctypes
-    from ctypes import wintypes
-
-    class CopyData(ctypes.Structure):
-        _fields_ = [
-            ("dwData", ctypes.c_size_t),
-            ("cbData", wintypes.DWORD),
-            ("lpData", ctypes.c_void_p),
-        ]
-
     # A private handle, so these signatures do not affect anyone else's ctypes.windll.
     user32 = ctypes.WinDLL("user32")
     kernel32 = ctypes.WinDLL("kernel32")

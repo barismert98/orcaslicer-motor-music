@@ -5,6 +5,7 @@ TICKS_PER_BEAT, so the page and Python agree exactly on where a note starts and 
 """
 from __future__ import annotations
 
+import itertools
 import re
 import struct
 from dataclasses import dataclass
@@ -25,6 +26,8 @@ LOWEST_PITCH, HIGHEST_PITCH = 0, 127
 SECONDS_PER_MINUTE = 60.0
 MAX_NAME_CHARACTERS = 40
 NAME_PATTERN = re.compile(r"[A-Za-z0-9 _-]+")
+IMPORTED_NAME = "Imported song"
+WINDOWS_DEVICE_NAME = re.compile(r"(?:con|prn|aux|nul|com\d|lpt\d)$", re.IGNORECASE)
 BLOCKED_NAME_WORDS = ("conf", "cert", "secret")  # the plugin audit hook refuses paths containing these
 SCORE_MARKER = b"Motor Music score v1"  # tells an import that the channels are lanes
 MICROSECONDS_PER_MINUTE = 60_000_000
@@ -161,7 +164,7 @@ def lane_limits(profile: MachineProfile) -> list:
 def _note_problem(note: ScoreNote, score: Score, limits: list) -> str | None:
     lane = limits[note.lane]
     if not lane["available"]:
-        return "the bass lane (Z motor) cannot play on this printer setup"
+        return "this version cannot play bass notes"
     if not lane["low"] <= note.pitch <= lane["high"]:
         return f"{motion.note_name(note.pitch)} is outside the {LANE_NAMES[note.lane]} range"
     if score.seconds(note.length) < lane["min_seconds"][note.pitch]:
@@ -169,14 +172,19 @@ def _note_problem(note: ScoreNote, score: Score, limits: list) -> str | None:
     return None
 
 
-def _overlaps(score: Score) -> set:
-    clashing = set()
+def _overlap_pairs(score: Score) -> list:
+    """(earlier, later) note indexes that clash in one lane."""
+    pairs = []
     for lane in range(LANE_COUNT):
         indexed = sorted((note.start, index) for index, note in enumerate(score.notes) if note.lane == lane)
         for (_, before), (_, after) in zip(indexed, indexed[1:]):
             if score.notes[after].start < score.notes[before].end:
-                clashing.update((before, after))
-    return clashing
+                pairs.append((before, after))
+    return pairs
+
+
+def overlapping(score: Score) -> set:
+    return {index for pair in _overlap_pairs(score) for index in pair}
 
 
 def _chord_pitches(sounding: dict) -> tuple:
@@ -192,26 +200,63 @@ def _chord_pitches(sounding: dict) -> tuple:
 def segments(score: Score, indexes: list) -> list:
     """Splits the chosen notes into spans where the set of sounding notes stays the same."""
     edges = sorted({tick for index in indexes for tick in (score.notes[index].start, score.notes[index].end)})
+    waiting = sorted(indexes, key=lambda index: score.notes[index].start, reverse=True)
+    active: list = []
     spans = []
     for start, end in zip(edges, edges[1:]):
-        sounding = [index for index in indexes if score.notes[index].start <= start < score.notes[index].end]
+        active = [index for index in active if score.notes[index].end > start]
+        while waiting and score.notes[waiting[-1]].start <= start:
+            active.append(waiting.pop())
+        sounding = sorted(active)
         if sounding:
             pitches = _chord_pitches({score.notes[index].lane: score.notes[index].pitch for index in sounding})
             spans.append((Chord(pitches, score.seconds(start), score.seconds(end - start)), sounding))
     return spans
 
 
+def _short_spans(score: Score, playable: list, profile: MachineProfile) -> list:
+    """(chord, sounding notes) of every span that is too short for the printer to reach its pitches."""
+    return [
+        (chord, sounding) for chord, sounding in segments(score, playable)
+        if chord.duration < motion.minimum_chord_seconds(chord, profile)
+    ]
+
+
 def _span_problems(score: Score, playable: list, profile: MachineProfile) -> list:
-    problems = []
-    for chord, sounding in segments(score, playable):
-        if chord.duration < motion.minimum_chord_seconds(chord, profile):
-            problems += [Problem(index, "where lanes overlap, this part is too short to play") for index in sounding]
-    return problems
+    return [
+        Problem(index, "where lanes overlap, this part is too short to play")
+        for _, sounding in _short_spans(score, playable, profile) for index in sounding
+    ]
+
+
+def _notes_to_drop(score: Score, profile: MachineProfile, limits: list) -> set:
+    drop = {after for _, after in _overlap_pairs(score)}
+    drop |= {index for index, note in enumerate(score.notes) if _note_problem(note, score, limits)}
+    kept = [index for index in range(len(score.notes)) if index not in drop]
+    edges: dict = {}
+    for index in kept:
+        for tick in (score.notes[index].start, score.notes[index].end):
+            edges.setdefault(tick, []).append(index)
+    for chord, sounding in _short_spans(score, kept, profile):
+        # A note that starts or ends here made the span short. Notes are sorted by lane, so the
+        # highest index is the least important lane and the melody stays longest.
+        cutting = [*edges[score.ticks(chord.start)], *edges[score.ticks(chord.start + chord.duration)]]
+        drop.add(max(*sounding, *cutting))
+    return drop
+
+
+def playable_part(score: Score, profile: MachineProfile) -> tuple:
+    """The song without the notes this printer cannot play, and how many were left out."""
+    limits = lane_limits(profile)
+    kept = Score(score.bpm, tuple(note for note in score.notes if score.seconds(note.end) <= profile.max_song_seconds))
+    while drop := _notes_to_drop(kept, profile, limits):
+        kept = Score(kept.bpm, tuple(note for index, note in enumerate(kept.notes) if index not in drop))
+    return kept, len(score.notes) - len(kept.notes)
 
 
 def check(score: Score, profile: MachineProfile) -> CheckResult:
     limits = lane_limits(profile)
-    problems = [Problem(index, "notes in one lane cannot overlap") for index in sorted(_overlaps(score))]
+    problems = [Problem(index, "notes in one lane cannot overlap") for index in sorted(overlapping(score))]
     playable = []
     for index, note in enumerate(score.notes):
         reason = _note_problem(note, score, limits)
@@ -287,7 +332,7 @@ def _imported_notes(notes: list, bpm: int, profile: MachineProfile, native: bool
     if native:
         lanes, ranges = LANE_COUNT, [NATIVE_RANGE] * LANE_COUNT
     else:
-        lanes = LANE_COUNT if profile.z_steps_per_mm is not None else LANE_COUNT - 1
+        lanes = LANE_COUNT if profile.z_voice and profile.z_steps_per_mm is not None else LANE_COUNT - 1
         ranges = _lane_ranges(profile, lanes)
     reduced = melody.reduce_to_lanes(notes, lanes)
     xy_low, xy_high = ranges[MELODY]
@@ -305,6 +350,10 @@ def _imported_notes(notes: list, bpm: int, profile: MachineProfile, native: bool
 def from_midi(data: bytes, profile: MachineProfile, native: bool = False) -> Imported:
     """Our own files keep their lanes. Any other file is reduced to lanes and moved into range by octaves."""
     notes = midi.parse_midi(data)
+    if not notes:
+        raise ValueError("this MIDI file has no notes to play")
+    if len(notes) > MAX_NOTES:
+        raise ValueError(f"this MIDI file has {len(notes)} notes; the editor holds at most {MAX_NOTES}")
     bpm = _clamped_bpm(midi.first_tempo_bpm(data))
     if SCORE_MARKER in data and all(note.channel < LANE_COUNT for note in notes):
         return Imported(Score(bpm, tuple(sorted(_own_file_notes(notes, bpm)))), 0, 0)
@@ -315,32 +364,59 @@ def from_midi(data: bytes, profile: MachineProfile, native: bool = False) -> Imp
 # --- Saved song names ---
 
 
+def suggested_name(name: str) -> str:
+    """A name Save accepts, made from an imported file's name."""
+    cleaned = " ".join(re.sub(r"[^A-Za-z0-9 _-]+", " ", name).split())[:MAX_NAME_CHARACTERS].strip()
+    try:
+        return clean_name(cleaned)
+    except ValueError:
+        return IMPORTED_NAME
+
+
 def clean_name(name: str) -> str:
     """A saved song's file name. Refused rather than changed, so the user sees why."""
     if not isinstance(name, str) or not name.strip():
         raise ValueError("give the song a name")
     if len(name) > MAX_NAME_CHARACTERS or not NAME_PATTERN.fullmatch(name):
         raise ValueError(f"names use letters, digits, spaces, - and _, up to {MAX_NAME_CHARACTERS} characters")
+    if WINDOWS_DEVICE_NAME.match(name.strip()):
+        raise ValueError("Windows keeps this name for itself; choose another")
     if any(word in name.lower() for word in BLOCKED_NAME_WORDS):
         raise ValueError("names cannot contain conf, cert or secret, because OrcaSlicer blocks those paths")
     return name
 
 
-def _moved(written: Score, octaves: int) -> Score:
-    shift = octaves * OCTAVE
+def _moved(written: Score, *octaves: int) -> Score:
+    """Every lane moved by its own number of octaves."""
     return Score(written.bpm, tuple(sorted(
-        ScoreNote(note.lane, note.pitch + shift, note.start, note.length) for note in written.notes
+        ScoreNote(note.lane, note.pitch + octaves[note.lane] * OCTAVE, note.start, note.length) for note in written.notes
     )))
 
 
+def _lanes_moved_down(written: Score, profile: MachineProfile, target: int) -> tuple:
+    """For a song too wide to move as a whole: only the lanes that need it go down, as little as possible."""
+    used = {note.lane for note in written.notes}
+    choices = [range(target, 1) if lane in used else (0,) for lane in range(LANE_COUNT)]
+    for octaves in sorted(itertools.product(*choices), key=sum, reverse=True):
+        moved = _moved(written, *octaves)
+        if all(note.pitch >= LOWEST_PITCH for note in moved.notes) and not check(moved, profile).problems:
+            return moved, min(octaves)
+    return written, 0
+
+
 def shift_octaves(written: Score, profile: MachineProfile, target: int) -> tuple:
-    """Moves the whole song toward target octaves, stopping at the furthest shift that still plays cleanly."""
-    if target == 0 or not written.notes or check(written, profile).problems:
+    """Moves the whole song toward target octaves, stopping at the furthest shift that still plays cleanly.
+
+    A quiet setting may need the move: its lower speed and acceleration cannot reach the higher notes.
+    """
+    if target == 0 or not written.notes:
         return written, 0
     step = 1 if target > 0 else -1
     for octaves in range(target, 0, -step):
-        moved = _moved(written, octaves)
+        moved = _moved(written, *[octaves] * LANE_COUNT)
         in_midi = all(LOWEST_PITCH <= note.pitch <= HIGHEST_PITCH for note in moved.notes)
         if in_midi and not check(moved, profile).problems:
             return moved, octaves
+    if target < 0 and check(written, profile).problems:
+        return _lanes_moved_down(written, profile, target)
     return written, 0

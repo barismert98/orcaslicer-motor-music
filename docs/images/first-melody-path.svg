@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-8 -8 272 272" width="640" height="640" font-family="sans-serif">
+<rect x="-8" y="-8" width="272" height="272" fill="#FFFFFF"/>
+<rect width="256" height="256" rx="6" fill="#F4F1EA" stroke="#262E30" stroke-opacity=".35"/>
+<rect x="40" y="40" width="176" height="176" fill="none" stroke="#262E30" stroke-opacity=".45" stroke-dasharray="4 4"/>
+<text x="8" y="16" font-size="8" fill="#262E30">Build plate, 256 x 256 mm, seen from above</text>
+<text x="40" y="227" font-size="8" fill="#262E30">The music stays inside this box</text>
+<g stroke-width="1.8" stroke-linecap="round">
+<line x1="128.0" y1="128.0" x2="124.3" y2="139.1" stroke="#1F47B8"/>
+<line x1="124.3" y1="139.1" x2="130.3" y2="126.0" stroke="#2A49B3"/>
+<line x1="130.3" y1="126.0" x2="99.8" y2="141.2" stroke="#344CAF"/>
+<line x1="99.8" y1="141.2" x2="112.6" y2="136.9" stroke="#3F4EAA"/>
+<line x1="112.6" y1="136.9" x2="124.4" y2="133.9" stroke="#4A51A6"/>
+<line x1="124.4" y1="133.9" x2="129.0" y2="110.7" stroke="#5453A1"/>
+<line x1="129.0" y1="110.7" x2="124.7" y2="123.6" stroke="#5F569D"/>
+<line x1="124.7" y1="123.6" x2="118.4" y2="138.2" stroke="#6A5898"/>
+<line x1="118.4" y1="138.2" x2="136.2" y2="102.5" stroke="#745A94"/>
+<line x1="136.2" y1="102.5" x2="111.5" y2="148.2" stroke="#7F5D8F"/>
+<line x1="111.5" y1="148.2" x2="117.8" y2="135.4" stroke="#8A5F8B"/>
+<line x1="117.8" y1="135.4" x2="133.4" y2="129.1" stroke="#946286"/>
+<line x1="133.4" y1="129.1" x2="119.2" y2="133.8" stroke="#9F6482"/>
+<line x1="119.2" y1="133.8" x2="146.9" y2="126.8" stroke="#AA677D"/>
+<line x1="146.9" y1="126.8" x2="133.8" y2="132.7" stroke="#B46979"/>
+<line x1="133.8" y1="132.7" x2="121.6" y2="137.7" stroke="#BF6B74"/>
+<line x1="121.6" y1="137.7" x2="129.4" y2="114.3" stroke="#CA6E70"/>
+<line x1="129.4" y1="114.3" x2="126.1" y2="124.3" stroke="#D4706B"/>
+<line x1="126.1" y1="124.3" x2="121.1" y2="135.8" stroke="#DF7367"/>
+<line x1="121.1" y1="135.8" x2="127.5" y2="123.0" stroke="#EA7562"/>
+<line x1="127.5" y1="123.0" x2="119.5" y2="137.2" stroke="#F4785E"/>
+<line x1="119.5" y1="137.2" x2="138.5" y2="80.2" stroke="#FF7A59"/>
+</g>
+<circle cx="128" cy="128" r="3" fill="#262E30"/>
+</svg>

@@ -5,13 +5,14 @@ Two start families: "bambu" follows Bambu's X1 machine G-code and is tested on t
 """
 from __future__ import annotations
 
+import math
+
 from . import safety
-from .limits import MachineProfile
-from .motion import Move, Plan, estimate_music_seconds, note_frequency, note_name
+from .limits import START_GENERIC, MachineProfile
+from .motion import Move, Plan, estimate_music_seconds, move_acceleration, note_frequency, note_name
 
 PARK_SPEED = 100.0  # mm/s, lowered to the profile's cap on slower machines
 LIFT_SPEED = 10.0  # mm/s, lowered to the profile's Z cap
-GENERIC = "generic"
 GENERIC_STARTUP_SECONDS_ESTIMATE = 45.0  # homing all axes, often with a probe, then the lift
 START_PAUSE_MS = 1000
 STARTUP_SECONDS_ESTIMATE = 30.0  # bed lowering, XY homing and the first park
@@ -29,10 +30,15 @@ def _safe_title(title: str) -> str:
     return flattened.encode("ascii", "replace").decode("ascii")[:MAX_TITLE_CHARACTERS]
 
 
-def _z_home_lines(z_start: float) -> list:
+def _acceleration_line(value: float) -> str:
+    return f"M204 S{math.floor(value)}"  # rounded down, so it never passes a cap
+
+
+def _z_home_lines(profile: MachineProfile, z_start: float) -> list:
     return [
         "; Z music: home Z with Bambu's own command at the bed center, then lower the bed clear.",
         "G28 Z P0",
+        _acceleration_line(profile.z_acceleration),
         f"G1 Z{z_start:.3f} F{Z_LIFT_FEED}",
         "M400",
     ]
@@ -56,8 +62,9 @@ def _generic_start_lines(profile: MachineProfile, title: str) -> list:
         "M220 S100",
         "G90",
         "G28",
+        _acceleration_line(min(profile.z_acceleration, profile.acceleration)),
         f"G1 Z{profile.z_start:.3f} F{_lift_feed(profile)}",
-        f"M204 S{profile.acceleration:.0f}",
+        _acceleration_line(profile.acceleration),
         f"G1 X{profile.x_center:.3f} Y{profile.y:.3f} F{_park_feed(profile)}",
         "M400",
         f"G4 P{START_PAUSE_MS}",
@@ -65,13 +72,13 @@ def _generic_start_lines(profile: MachineProfile, title: str) -> list:
 
 
 def start_lines(profile: MachineProfile, minutes_left: int, title: str, z_start: float | None = None) -> list:
-    if profile.start_family == GENERIC:
+    if profile.start_family == START_GENERIC:
         return _generic_start_lines(profile, title)  # it always homes Z and lifts to the start height
     lines = _common_start_lines(profile, minutes_left, title)
     if z_start is None:
         return lines
     pause = lines.pop()
-    return [*lines, *_z_home_lines(z_start), pause]
+    return [*lines, *_z_home_lines(profile, z_start), pause]
 
 
 def _common_start_lines(profile: MachineProfile, minutes_left: int, title: str) -> list:
@@ -91,7 +98,7 @@ def _common_start_lines(profile: MachineProfile, minutes_left: int, title: str) 
         "G90",
         "M17 X1.2 Y1.2 Z0.75",
         "G28 X",
-        f"M204 S{profile.acceleration:.0f}",
+        _acceleration_line(profile.acceleration),
         f"G1 X{profile.x_center:.3f} Y{profile.y:.3f} F{_park_feed(profile)}",
         "M400",
         f"M400 P{START_PAUSE_MS}",
@@ -102,7 +109,7 @@ def _rest_lines(profile: MachineProfile, seconds: float) -> list:
     milliseconds = round(seconds * MILLISECONDS_PER_SECOND)
     if milliseconds <= 0:
         return []
-    return [f"G4 P{milliseconds}"] if profile.start_family == GENERIC else [f"M400 P{milliseconds}"]
+    return [f"G4 P{milliseconds}"] if profile.start_family == START_GENERIC else [f"M400 P{milliseconds}"]
 
 
 def _describe_pitch(pitch: int) -> str:
@@ -128,7 +135,7 @@ def _note_lines(move: Move, profile: MachineProfile) -> list:
 
 def end_lines(profile: MachineProfile) -> list:
     park = [f"G1 X{profile.x_center:.3f} Y{profile.y:.3f} F{_park_feed(profile)}", "M400"]
-    if profile.start_family == GENERIC:
+    if profile.start_family == START_GENERIC:
         return park
     return [
         *park,
@@ -138,7 +145,7 @@ def end_lines(profile: MachineProfile) -> list:
 
 
 def _startup_seconds(profile: MachineProfile, with_z: bool) -> float:
-    if profile.start_family == GENERIC:
+    if profile.start_family == START_GENERIC:
         return GENERIC_STARTUP_SECONDS_ESTIMATE
     return STARTUP_SECONDS_ESTIMATE + (Z_STARTUP_SECONDS_ESTIMATE if with_z else 0.0)
 
@@ -154,7 +161,7 @@ def build_z_tuning_tone(profile: MachineProfile, title: str, notes: int, seconds
     feed = reference_speed * SECONDS_PER_MINUTE
     if reference_speed > profile.z_max_speed:
         raise safety.SafetyError("this printer's Z is too slow for the Z tuning tone")
-    lines = start_lines(profile, 1, title, z_start)
+    lines = [*start_lines(profile, 1, title, z_start), _acceleration_line(profile.z_acceleration)]
     for index in range(notes):
         target = z_start + travel if index % 2 == 0 else z_start
         lines += [f"G1 X{profile.x_center:.3f} Y{profile.y:.3f} Z{target:.3f} F{feed:.1f} ; Z tuning tone", "M400"]
@@ -170,7 +177,12 @@ def build(result: Plan, profile: MachineProfile, title: str) -> str:
     minutes_left = max(1, round(estimate_seconds(result, profile) / SECONDS_PER_MINUTE))
     lines = start_lines(profile, minutes_left, title, result.z_start)
     lines.extend(_rest_lines(profile, result.lead_in))
+    current = next(line for line in reversed(lines) if line.startswith("M204"))
     for move in result.moves:
+        wanted = _acceleration_line(move_acceleration(move, profile))
+        if wanted != current:
+            lines.append(wanted)
+            current = wanted
         lines.extend(_note_lines(move, profile))
     lines.extend(end_lines(profile))
     text = "\n".join(lines) + "\n"
