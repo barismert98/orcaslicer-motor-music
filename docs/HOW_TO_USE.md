@@ -15,7 +15,7 @@ Generate the standalone G-code or 3MF job directly inside OrcaSlicer.
 ### 3. Verify and play
 Confirm the build plate is completely empty, then run the standalone job.
 
-![Motor Music preview](images/step3-preview.png)
+![Motor Music melody path preview](images/first-melody-path.svg)
 
 *Safety: X1 Carbon only. Keep the build plate completely empty before playing. Volume above 50 is untested; built-in `M1006` tones are experimental.*
 
