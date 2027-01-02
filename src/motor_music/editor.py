@@ -68,6 +68,8 @@ def save_reply(storage: str, data: dict) -> dict:
     song goes back with the answer, because the song on the screen can have changed by then.
     """
     written = score.from_dict(data["score"])
+    if not written.notes:
+        raise ValueError("the song has no notes yet")  # Open could not read such a file
     name = score.clean_name(data.get("name", ""))
     taken = next((saved for saved in saved_names(storage) if saved.casefold() == name.casefold()), None)
     if taken is not None and taken not in data.get("may_replace", ()):

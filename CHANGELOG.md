@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.7.1
+This version is experimental. Two test files have played on an X1 Carbon, but no song made with this version has played on a printer. Version 1.0.0 waits for that: the first melody, made with the released plugin, played on an X1 Carbon.
+
+- The note grid gives way when something opens below it. Before, "Open the file yourself" cut off its lowest rows and its scroll bar.
+- When a preset allows no printer file, a line beside the gray button says where the reason is.
+- The steps to the printer are shorter. The details open under the steps, and the warning about sending a job twice is always visible.
+- When a song cannot be saved, the reason appears under the Save button. A song without notes is no longer saved, because it could not be opened again.
+- In a narrow or short window, an error message scrolls into view.
+- A tuner reading that cannot be right is answered with the range in Hz that can be.
+- A printer preset with a value the tab cannot read no longer stops the tab. It gets no printer file, and you can still write and listen.
+- The check before export also refuses every character that is not plain text, because a printer could read another number or command there.
+- A song file names OrcaSlicer 2.5.5 when the running version cannot be read.
+
 ## 0.7.0
 This version is experimental. Two test files have played on an X1 Carbon, but no song made with this version has played on a printer. Version 1.0.0 waits for that: the first melody, made with the released plugin, played on an X1 Carbon.
 

@@ -1,6 +1,7 @@
 """Calibrates pitch from a tuner reading, because step counts differ between machines."""
 from __future__ import annotations
 
+import math
 from dataclasses import replace
 
 from .limits import MachineProfile
@@ -26,8 +27,10 @@ def _check_steps(steps: float) -> None:
 
 def corrected_steps(steps_used: float, measured_hz: float) -> float:
     """The tone was made assuming steps_used, so the true value scales with the measured pitch."""
-    if not MIN_READING_HZ <= measured_hz <= MAX_READING_HZ:
-        raise ValueError(f"the tuner reading must be {MIN_READING_HZ:g} to {MAX_READING_HZ:g} Hz")
+    lowest = max(MIN_READING_HZ, math.ceil(MIN_STEPS_PER_MM * REFERENCE_HERTZ / steps_used))
+    highest = min(MAX_READING_HZ, math.floor(MAX_STEPS_PER_MM * REFERENCE_HERTZ / steps_used))
+    if not lowest <= measured_hz <= highest:
+        raise ValueError(f"the reading of the tuning note must be {lowest:g} to {highest:g} Hz; check that the tuner hears only the printer")
     corrected = steps_used * measured_hz / REFERENCE_HERTZ
     _check_steps(corrected)
     return corrected

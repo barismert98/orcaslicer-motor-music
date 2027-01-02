@@ -23,6 +23,7 @@ JOB_TIME_FORMAT = "%H%M%S"
 # point at them, and opening one there skips every check, so only the newest stays, and none after a restart.
 OWN_PRINTER_FILE = re.compile(r"motor_music_(editor|tuning|z_tuning|song)(_\d+_\d+)?\.gcode\.3mf")
 OPEN_IN_ORCASLICER, WRITE_ONLY = "open", "write"
+UNKNOWN_VERSION = "2.5.5"  # written in the printer file when the running OrcaSlicer does not state its version
 EXPECTED_ERRORS = (MidiError, SafetyError, ValueError, OSError, KeyError, TypeError, binascii.Error)
 
 
@@ -35,6 +36,13 @@ def preset_value(key):
         return orca.host.preset_bundle().full_config_value(key)
     except (RuntimeError, KeyError):
         return None
+
+
+def running_version():
+    try:
+        return str(orca.host.app_info()["version"] or "").strip() or UNKNOWN_VERSION
+    except (RuntimeError, KeyError, AttributeError, TypeError):
+        return UNKNOWN_VERSION
 
 
 def machine():
@@ -133,7 +141,7 @@ class MotorMusicPage(orca.pages.PagesPluginCapabilityBase):
         try:
             handler(data)
         except EXPECTED_ERRORS as error:
-            self.post_message({"type": "error", "message": str(error)})
+            self.post_message({"type": "error", "command": data["cmd"], "message": str(error)})
 
     def _init(self, _data):
         self._start_once()
@@ -215,7 +223,7 @@ class MotorMusicPage(orca.pages.PagesPluginCapabilityBase):
             raise ValueError("unknown way to open the file")
         job = self._checked_job(data)
         kept = handover.keep(plater(), storage())
-        content = package.checked_gcode_3mf(job.gcode, job.seconds, job.profile, orca.host.app_info()["version"], kept.settings)
+        content = package.checked_gcode_3mf(job.gcode, job.seconds, job.profile, running_version(), kept.settings)
         path = os.path.join(storage(), job.name + PRINTER_FILE_SUFFIX)
         self._drop_earlier_songs(os.path.basename(path))
         with open(path, "wb") as handle:

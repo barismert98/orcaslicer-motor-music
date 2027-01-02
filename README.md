@@ -14,8 +14,6 @@ A stepper motor hums while it turns, and the faster it turns, the higher the not
 
 *The path the first melody asks the head to take, drawn from the printer file: from blue at the start to coral at the end.*
 
-See [How to Use](docs/HOW_TO_USE.md) for a step-by-step guide, settings reference, and troubleshooting.
-
 ## How to install
 
 Find Motor Music on the [Orca Cloud plugin hub](https://cloud.orcaslicer.com/app/plugins/plugin-hub). On the plugin's Orca Cloud page, press **Subscribe**, sign in to OrcaSlicer 2.5.0 or later with the same account, then activate the plugin on the Plugins tab. The **Motor Music** tab then appears.
@@ -29,6 +27,10 @@ Find Motor Music on the [Orca Cloud plugin hub](https://cloud.orcaslicer.com/app
 
 Requires OrcaSlicer 2.5.0 or later. The first melody step by step, what keeps the printer safe, and what has and has not been tried are in [docs/PLUGIN.md](docs/PLUGIN.md). What changed is in [CHANGELOG.md](CHANGELOG.md).
 
+[How to Use](docs/HOW_TO_USE.md) is a short guide with screenshots.
+
 ## License
 
 Free and open source, GPL-3.0-or-later. Not made or endorsed by Bambu Lab or the OrcaSlicer project.
+
+Also on [Orca Cloud](https://cloud.orcaslicer.com/app/plugins/shared-plugins/34a759ca-40e0-4efd-88ec-2781f65a24f4).

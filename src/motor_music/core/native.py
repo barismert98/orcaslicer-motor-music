@@ -13,9 +13,18 @@ from .errors import SafetyError
 from .limits import MachineProfile
 from .score import LANE_COUNT, LANE_NAMES, CheckResult, Problem, Score, overlapping
 
-# Printer models, by OrcaSlicer's printer_model, on which a tone file has been heard. The X1 Carbon refused
-# two of them with error 0500-4002 and no other model was tried, so the mode is off everywhere.
-VERIFIED_MODELS: frozenset = frozenset()
+# (printer_model as OrcaSlicer names it, firmware version as the printer shows it) for every printer on which
+# a tone file has been heard. The X1 Carbon refused two of them with error 0500-4002 and no other model was
+# tried, so the list is empty and the mode is off everywhere. Add a pair only with a dated record of the run.
+VERIFIED_ROUTES: frozenset = frozenset()
+VERIFIED_MODELS: frozenset = frozenset(model for model, _firmware in VERIFIED_ROUTES)
+UNVERIFIED_ROUTE = (
+    "built-in tones are off for {printer}: no tone file has played on this printer model with this firmware, "
+    "and the X1 Carbon refused both that were tried"
+)
+UNKNOWN_PRINTER, UNKNOWN_FIRMWARE = "an unnamed printer", "unknown firmware"
+# Written into every tone file, so a file that leaves the tests by hand still says what it is.
+UNTRIED_COMMENT = "; Untried: built-in tones have not played on any printer. Not for use outside a recorded test."
 
 FIRST_PITCH = 24  # note value 1
 LAST_PITCH = 95  # note value 72, the top of Bambu's volume table
@@ -87,17 +96,41 @@ def tone_lines(written: Score, volume: int) -> list:
     return lines
 
 
+def is_verified_route(printer_model: str | None, firmware: str | None) -> bool:
+    """Whether a tone file has been heard on this model with this firmware. An unknown one never counts."""
+    return bool(printer_model) and bool(firmware) and (printer_model, firmware) in VERIFIED_ROUTES
+
+
+def require_verified_route(printer_model: str | None, firmware: str | None) -> None:
+    if not is_verified_route(printer_model, firmware):
+        printer = f"{printer_model or UNKNOWN_PRINTER} ({firmware or UNKNOWN_FIRMWARE})"
+        raise SafetyError(UNVERIFIED_ROUTE.format(printer=printer))
+
+
+def build_for_printer(written: Score, title: str, profile: MachineProfile, volume: int,
+                      printer_model: str | None, firmware: str | None) -> tuple:
+    """The only way a tone file may reach a user: refused unless this model and firmware have played one."""
+    require_verified_route(printer_model, firmware)
+    return build(written, title, profile, volume)
+
+
 def build(written: Score, title: str, profile: MachineProfile, volume: int) -> tuple:
-    """A file that homes and parks with Bambu's start, then plays the tune standing still."""
+    """A file that homes and parks with Bambu's start, then plays the tune standing still.
+
+    For tests and recorded printer runs only: it does not ask whether the printer was verified.
+    The plugin goes through build_for_printer."""
     result = check(written, profile)
     if result.problems:
         raise SafetyError(result.problems[0].reason)
     if not written.notes:
         raise SafetyError("the song has no notes to play")
+    title_line, *start = gcode.start_lines(profile, 1, title)
     lines = [
-        *gcode.start_lines(profile, 1, title),
-        "M17",
-        "M400 S1",
+        title_line,
+        UNTRIED_COMMENT,
+        *start,
+        safety.TONE_MOTORS_ON,
+        safety.TONE_SETTLE,
         TONE_START,
         *tone_lines(written, volume),
         TONE_WAIT,

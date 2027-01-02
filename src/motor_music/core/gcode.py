@@ -19,6 +19,7 @@ STARTUP_SECONDS_ESTIMATE = 30.0  # bed lowering, XY homing and the first park
 MILLISECONDS_PER_SECOND = 1000
 SECONDS_PER_MINUTE = 60
 MAX_TITLE_CHARACTERS = 80
+UNPRINTABLE_MARK = "?"  # stands in for every character of a title that is not printable ASCII
 Z_LIFT_FEED = 600  # 10 mm/s, inside the Z speed cap
 Z_STARTUP_SECONDS_ESTIMATE = 20.0  # Z homing and lowering the bed to the start height
 Z_TONE_GAP_SECONDS = 0.2
@@ -27,7 +28,7 @@ Z_TONE_GAP_SECONDS = 0.2
 def _safe_title(title: str) -> str:
     """One short ASCII line: a song's name comes from the user's file and lands in a comment."""
     flattened = " ".join(title.split())
-    return flattened.encode("ascii", "replace").decode("ascii")[:MAX_TITLE_CHARACTERS]
+    return safety.NOT_PLAIN_TEXT.sub(UNPRINTABLE_MARK, flattened)[:MAX_TITLE_CHARACTERS]
 
 
 def _acceleration_line(value: float) -> str:

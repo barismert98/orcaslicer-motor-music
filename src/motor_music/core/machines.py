@@ -40,6 +40,7 @@ PLUGIN_Z_ACCELERATION = 500.0
 MAX_SONG_SECONDS = 300.0
 MIN_PLATEAU_SECONDS = 0.03
 NUMBER = re.compile(r"-?\d+(?:\.\d+)?")
+UNREADABLE = 0.0  # no printer has a size or a limit of 0, so nothing read as this can lead to a file
 FALLBACK = {  # the X1 Carbon, for a preset value OrcaSlicer does not report
     "printable_area": "0x0,256x0,256x256,0x256",
     "printable_height": "250",
@@ -79,16 +80,18 @@ class PrinterSettings:
 
 def _first_number(text) -> float:
     match = NUMBER.search(str(text))
-    if not match:
-        raise ValueError(f"the printer preset has an unreadable value: {text!r}")
-    return float(match.group())
+    return float(match.group()) if match else UNREADABLE
 
 
 def _corners(text: str) -> tuple:
+    """Empty for a text that cannot be read, which no check of the bed accepts."""
     points = []
     for part in str(text).split(","):
         x, _, y = part.partition("x")
-        points.append((float(x), float(y)))
+        try:
+            points.append((float(x), float(y)))
+        except ValueError:
+            return ()
     return tuple(points)
 
 

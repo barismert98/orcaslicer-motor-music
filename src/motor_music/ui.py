@@ -41,7 +41,8 @@ label.check { display: flex; gap: 8px; align-items: flex-start; }
 label.check input { margin: 2px 0 0; flex: none; }
 #file { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.rollcard { flex: 1; min-height: 200px; display: grid; grid-template-columns: 52px minmax(0, 1fr); padding: 0; overflow: hidden; }
+/* The row may shrink below its content: #keys has a fixed height, which would hold the grid open when the card gets smaller. */
+.rollcard { flex: 1; min-height: 200px; display: grid; grid-template: minmax(0, 1fr) / 52px minmax(0, 1fr); padding: 0; overflow: hidden; }
 #keys { display: block; }
 .rollwrap { overflow: auto; position: relative; }
 #roll { display: block; cursor: crosshair; }
@@ -116,18 +117,33 @@ label.check input { margin: 2px 0 0; flex: none; }
     <div class="card stack">
       <h2>Play it on the printer</h2>
       <div class="steps">
-        <b>1</b><div><button id="build" class="primary" disabled>Make printer file</button><span id="msg" class="muted grow" role="status"></span></div>
+        <b>1</b><div><button id="build" class="primary" disabled>Make printer file</button><span id="buildBlocked" class="warn" hidden>The note under Printer preset says why this is off.</span><span id="msg" class="muted grow" role="status"></span></div>
         <b>2</b><div><label class="check"><input id="plateReady" type="checkbox" disabled><span>The build plate is on the printer and empty, and nothing is in the way of the head or the bed.</span></label></div>
-        <b>3</b><div><button id="openInOrca" class="primary" disabled>Open for Print plate</button><span class="muted grow"><b>This closes your open project: save it first.</b> If a model with unsaved changes is open, the tab also writes a copy. If OrcaSlicer asks how to open the file, choose <b>Open as project</b>; the answer it suggests opens nothing. If it asks to save your project or presets, save them.</span></div>
-        <b>4</b><div><span>Check <b>Preview</b>: the plate is empty, Slice plate is gray and <b>Print plate</b> is on. OrcaSlicer's window title starts with <b id="songFile"></b>. If it shows another name, or you still see your model, this song did not open.</span></div>
-        <b>5</b><div><span>Press <b>Print plate</b>, which opens OrcaSlicer's send window. Check there that the printer is your X1 Carbon with a 0.4 mm nozzle, and turn every calibration and the timelapse off. Then send. The song declares one PLA filament and uses none. Stay beside the printer; its screen has Stop.</span></div>
+        <b>3</b><div><button id="openInOrca" class="primary" disabled>Open for Print plate</button><span class="muted grow"><b>This closes your open project: save it first.</b> If OrcaSlicer asks how to open the file, choose <b>Open as project</b>.</span></div>
+        <b>4</b><div><span>In <b>Preview</b>, check that the window title starts with <b id="songFile"></b> and that <b>Print plate</b> is on. If not, this song did not open: do not print.</span></div>
+        <b>5</b><div><span>Press <b>Print plate</b>. In the send window, check that the printer is your X1 Carbon with a 0.4 mm nozzle, turn every calibration and the timelapse off, then send. Stay beside the printer; its screen has Stop.</span></div>
       </div>
+      <div class="note" id="resendWarning">If OrcaSlicer says "Failed to start print job", look at the printer before you send again: the job may be running.</div>
+      <details id="stepNotes">
+        <summary>More about steps 3 to 5</summary>
+        <div class="steps muted" style="margin-top:8px">
+          <b>3</b><div><span>If a model with unsaved changes is open, the tab also writes a copy. When OrcaSlicer asks how to open the file, the answer it suggests opens nothing. If it asks to save your project or presets, save them.</span></div>
+          <b>4</b><div><span>The plate is empty and Slice plate is gray. If the window title shows another name, or you still see your model, this song did not open.</span></div>
+          <b>5</b><div><span><b>Print plate</b> opens OrcaSlicer's send window. The song declares one PLA filament and uses none.</span></div>
+        </div>
+      </details>
       <div id="copyInfo" class="note stack" hidden>
         <div><b id="copyTitle"></b> <span id="copyNote"></span>To get them back after the song, choose File &gt; Open Project (Ctrl+O) in OrcaSlicer, paste this path, and save the project somewhere else.</div>
         <div class="row"><input id="copyPath" class="grow" type="text" readonly aria-label="Path of the project copy"><button id="copyCopyPath">Copy path</button></div>
       </div>
-      <div class="muted">The job asks the printer to lower the bed by up to 30 mm and to home the head. Then the head moves back and forth above the plate, at least 40 mm in from its edges. The song sends no heating and no extrusion, and never sends the nozzle to the plate. If OrcaSlicer says "Failed to start print job", look at the printer before you send again: the job may be running.</div>
-      <div class="muted">The song file carries your own presets, plate type and filament colors, so opening it should not change them. Afterwards, press <b>Prepare</b> and answer Yes: that closes the song and gives you a new, empty project. Then open your own project again; if a project copy is shown above, it holds the changes you had not saved at the time in its name. Check the printer, plate type and presets before your next print, and open songs from this tab, not from OrcaSlicer's recent files.</div>
+      <div class="muted">Afterwards, press <b>Prepare</b> and answer Yes, open your own project again, and check the printer, plate type and presets before your next print.</div>
+      <details id="jobNotes">
+        <summary>What the song does, and what comes after it</summary>
+        <div class="muted stack" style="margin-top:8px">
+          <div>The job asks the printer to lower the bed by up to 30 mm and to home the head. Then the head moves back and forth above the plate, at least 40 mm in from its edges. The song sends no heating and no extrusion, and never sends the nozzle to the plate.</div>
+          <div>The song file carries your own presets, plate type and filament colors, so opening it should not change them. Pressing <b>Prepare</b> and answering Yes closes the song and gives you a new, empty project. If a project copy is shown above, it holds the changes you had not saved at the time in its name. Open songs from this tab, not from OrcaSlicer's recent files.</div>
+        </div>
+      </details>
       <details id="pathCard">
         <summary>Open the file yourself</summary>
         <div class="muted" style="margin-top:8px">Do steps 1 and 2 first. Then write the file, choose File &gt; Open Project (Ctrl+O) in OrcaSlicer right away and paste the path. The file carries your settings, and a project copy your work, as they were when you pressed the button.</div>
@@ -172,7 +188,11 @@ var state = {
   songNumber: 0, songRevision: 0, ownName: "", replaceAsked: ""
 };
 
-function msg(text, kind) { var m = el("msg"); m.textContent = text || ""; m.className = kind || "muted"; }
+/* In a narrow or short window this line can be far from the button that was pressed, so an error brings it into view. */
+function msg(text, kind) {
+  var m = el("msg"); m.textContent = text || ""; m.className = kind || "muted";
+  if (kind === "err") m.scrollIntoView({ block: "nearest" });
+}
 /* A job is one checked song. The file itself is written only when a route below is used. */
 function setJob(job, file) {
   el("songFile").textContent = file || NO_SONG_FILE;
@@ -442,7 +462,7 @@ function showPrinter(m) {
   state.blocked = m.blocker !== "";
   el("printerName").textContent = m.printer;
   el("deviceInfo").textContent = DEVICE_TEXT[m.device];
-  el("blocker").textContent = m.blocker; el("blocker").hidden = !state.blocked;
+  el("blocker").textContent = m.blocker; el("blocker").hidden = el("buildBlocked").hidden = !state.blocked;
   el("makeTuning").disabled = state.blocked;
 }
 /* The plate is confirmed for one opening: by the next one, a print can be on it. */
@@ -558,7 +578,8 @@ window.orca.onMessage(function (m) {
     showHandOver(m);
   } else if (m.type === "error") {
     if (el("problems").textContent === CHECKING) el("problems").textContent = "Not checked";
-    msg(m.message, "err");
+    if (m.command === "score_save") noteAtSave("Not saved: " + m.message + ".");
+    else msg(m.message, "err");
   }
 });
 
@@ -611,6 +632,8 @@ el("writeFile").addEventListener("click", function () { handOver("write"); });
 function copyPathFrom(field) { el(field).focus(); el(field).select(); msg(document.execCommand("copy") ? "Path copied." : "Select the path and press Ctrl+C.", "muted"); }
 el("copy").addEventListener("click", function () { copyPathFrom("path"); });
 el("copyCopyPath").addEventListener("click", function () { copyPathFrom("copyPath"); });
+/* Not only the window changes the height of the grid: a fold or a longer note below it does too. */
+new ResizeObserver(relayout).observe(el("rollwrap"));
 window.addEventListener("resize", relayout);
 /* The printer preset can change in Prepare while this tab is in the background. */
 document.documentElement.addEventListener("mouseenter", function (e) { if (!e.buttons) askSetup(); });
