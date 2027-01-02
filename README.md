@@ -27,8 +27,6 @@ Find Motor Music on the [Orca Cloud plugin hub](https://cloud.orcaslicer.com/app
 
 Requires OrcaSlicer 2.5.0 or later. The first melody step by step, what keeps the printer safe, and what has and has not been tried are in [docs/PLUGIN.md](docs/PLUGIN.md). What changed is in [CHANGELOG.md](CHANGELOG.md).
 
-[How to Use](docs/HOW_TO_USE.md) is a short guide with screenshots.
-
 ## License
 
 Free and open source, GPL-3.0-or-later. Not made or endorsed by Bambu Lab or the OrcaSlicer project.
